@@ -1,0 +1,14 @@
+name: spendsorter
+description: Sorts bank alert emails into spending sections.
+publish_to: none
+version: 1.0.0+2
+environment:
+  sdk: ^3.5.0
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

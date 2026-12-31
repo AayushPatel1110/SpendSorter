@@ -1,0 +1,8 @@
+-keep class com.sun.mail.** { *; }
+-dontwarn com.sun.mail.**
+-keep class javax.mail.** { *; }
+-dontwarn javax.mail.**
+-keep class javax.activation.** { *; }
+-dontwarn javax.activation.**
+-keep class myjava.awt.datatransfer.** { *; }
+-dontwarn myjava.awt.datatransfer.**

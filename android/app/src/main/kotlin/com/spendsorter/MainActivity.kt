@@ -1,0 +1,200 @@
+package com.spendsorter
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import kotlin.concurrent.thread
+
+/** Bridge between the Flutter screens and the Kotlin storage and popup. */
+class MainActivity : FlutterActivity() {
+    private val db by lazy { Db(this) }
+    private var channel: MethodChannel? = null
+    private var pendingImport: Pair<Long, MethodChannel.Result>? = null
+    private val balances by lazy { getSharedPreferences("balances", MODE_PRIVATE) }
+    private val budgets by lazy { getSharedPreferences("budgets", MODE_PRIVATE) }
+
+    private fun import(since: Long, result: MethodChannel.Result) {
+        thread {
+            val added = try { Importer.run(this, since) } catch (e: Exception) { -1 }
+            runOnUiThread { result.success(added) }
+        }
+    }
+
+    private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, grants)
+        if (code != 2) return
+        val (since, result) = pendingImport ?: return
+        pendingImport = null
+        if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) import(since, result) else result.success(-1)
+    }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        channel?.invokeMethod("open", takeTxnId())
+    }
+
+    private fun takeTxnId(): Long? {
+        val id = intent.getLongExtra("txn", -1)
+        intent.removeExtra("txn")
+        return id.takeIf { it >= 0 }
+    }
+
+    override fun configureFlutterEngine(engine: FlutterEngine) {
+        super.configureFlutterEngine(engine)
+        channel = MethodChannel(engine.dartExecutor.binaryMessenger, "spend").apply {
+            setMethodCallHandler { call, result ->
+                fun number(name: String) = call.argument<Number>(name)!!.toLong()
+                fun string(name: String) = call.argument<String>(name)!!
+                when (call.method) {
+                    "status" -> result.success(mapOf(
+                        "sms" to granted(Manifest.permission.RECEIVE_SMS),
+                        "overlay" to Settings.canDrawOverlays(this@MainActivity),
+                        "listener" to Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+                            .orEmpty().contains("$packageName/"),
+                    ))
+                    "allowOverlay" -> {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                        result.success(null)
+                    }
+                    "allowListener" -> {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        result.success(null)
+                    }
+                    "allowSms" -> {
+                        requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), 1)
+                        result.success(null)
+                    }
+                    "list" -> result.success(db.all().map {
+                        mapOf(
+                            "id" to it.id, "paise" to it.paise, "debit" to it.debit, "payee" to it.payee,
+                            "category" to it.category, "note" to it.note, "time" to it.time,
+                            "account" to it.account, "source" to it.source, "app" to it.app,
+                            "sms" to it.sms, "mail" to it.mail, "reference" to it.reference,
+                        )
+                    })
+                    "sort" -> {
+                        db.get(number("id"))?.let {
+                            db.sort(it, string("category").ifEmpty { null }, string("note"), call.argument<Boolean>("others") == true)
+                        }
+                        Reminder.clearIfDone(this@MainActivity)
+                        result.success(null)
+                    }
+                    "note" -> {
+                        db.setNote(number("id"), string("note"))
+                        result.success(null)
+                    }
+                    "delete" -> {
+                        db.delete(number("id"))
+                        Reminder.clearIfDone(this@MainActivity)
+                        result.success(null)
+                    }
+                    "reset" -> {
+                        db.reset()
+                        Reminder.clearIfDone(this@MainActivity)
+                        balances.edit().clear().apply()
+                        budgets.edit().clear().apply()
+                        result.success(null)
+                    }
+                    "addCash" -> result.success(
+                        db.add(Alert(number("paise"), true, "Cash", null, null), System.currentTimeMillis(), "manual")?.id
+                    )
+                    "addFunds" -> {
+                        val account = string("account").takeIf { it != "Cash / other" }
+                        db.add(
+                            Alert(number("paise"), false, "Added funds", null, null, account),
+                            System.currentTimeMillis(), "manual",
+                        )
+                        result.success(null)
+                    }
+                    "test" -> {
+                        val txn = Parser.parse(string("text"))?.let { db.add(it, System.currentTimeMillis()) }
+                        txn?.let { Popup.show(this@MainActivity, it) }
+                        result.success(txn != null)
+                    }
+                    "import" -> {
+                        val since = number("since")
+                        if (granted(Manifest.permission.READ_SMS)) {
+                            import(since, result)
+                        } else {
+                            pendingImport = since to result
+                            requestPermissions(arrayOf(Manifest.permission.READ_SMS), 2)
+                        }
+                    }
+                    "balances" -> result.success(balances.all)
+                    "setBalance" -> {
+                        balances.edit().putString(string("account"), "${number("paise")}|${System.currentTimeMillis()}").apply()
+                        result.success(null)
+                    }
+                    "budgets" -> result.success(budgets.all)
+                    "setBudget" -> {
+                        val paise = number("paise")
+                        budgets.edit().apply {
+                            if (paise > 0) putString(string("category"), paise.toString()) else remove(string("category"))
+                        }.apply()
+                        result.success(null)
+                    }
+                    "mail" -> result.success(Account.email(this@MainActivity))
+                    "connect" -> {
+                        val email = string("email").trim()
+                        val password = string("password").replace(" ", "")
+                        thread {
+                            val error = try {
+                                Mail.open(email, password).close()
+                                Account.save(this@MainActivity, email, password)
+                                null
+                            } catch (e: Exception) {
+                                e.message ?: e.javaClass.simpleName
+                            }
+                            runOnUiThread { result.success(error) }
+                        }
+                    }
+                    "disconnect" -> {
+                        Account.clear(this@MainActivity)
+                        result.success(null)
+                    }
+                    "checkMail" -> thread {
+                        val added = try { Mail.recent(this@MainActivity, 7).size } catch (e: Exception) { -1 }
+                        runOnUiThread { result.success(added) }
+                    }
+                    "island" -> {
+                        // Android 16 has a page for Live Updates; older phones get the app's notification page.
+                        val live = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+                        val page = if (live.resolveActivity(packageManager) != null ||
+                            Build.VERSION.SDK_INT >= 36
+                        ) live else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        page.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        try {
+                            startActivity(page)
+                        } catch (e: Exception) {
+                            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                        }
+                        result.success(null)
+                    }
+                    "theme" -> result.success(getSharedPreferences("ui", MODE_PRIVATE).getString("mode", "system"))
+                    "setTheme" -> {
+                        getSharedPreferences("ui", MODE_PRIVATE).edit().putString("mode", string("mode")).apply()
+                        result.success(null)
+                    }
+                    "initial" -> result.success(takeTxnId())
+                    else -> result.notImplemented()
+                }
+            }
+        }
+    }
+}
