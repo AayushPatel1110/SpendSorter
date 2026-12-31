@@ -7,7 +7,7 @@ An Android app that records what you spend and receive, and sorts it into sectio
 ## Features
 
 ### Recording payments
-- Reads bank SMS as they arrive, and can import past SMS
+- Reads bank SMS as they arrive, and can import past SMS: recent months, everything, from a date, or a single day
 - Reads Google Pay and Paytm notifications (their wording is matched by estimate, so check the results)
 - Optionally reads HDFC alert emails from Gmail
 - Merges the same payment from SMS, email and app into one entry, with a badge for each source

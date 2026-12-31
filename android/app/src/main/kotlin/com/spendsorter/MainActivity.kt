@@ -16,13 +16,13 @@ import kotlin.concurrent.thread
 class MainActivity : FlutterActivity() {
     private val db by lazy { Db(this) }
     private var channel: MethodChannel? = null
-    private var pendingImport: Pair<Long, MethodChannel.Result>? = null
+    private var pendingImport: Triple<Long, Long, MethodChannel.Result>? = null
     private val balances by lazy { getSharedPreferences("balances", MODE_PRIVATE) }
     private val budgets by lazy { getSharedPreferences("budgets", MODE_PRIVATE) }
 
-    private fun import(since: Long, result: MethodChannel.Result) {
+    private fun import(since: Long, until: Long, result: MethodChannel.Result) {
         thread {
-            val added = try { Importer.run(this, since) } catch (e: Exception) { -1 }
+            val added = try { Importer.run(this, since, until) } catch (e: Exception) { -1 }
             runOnUiThread { result.success(added) }
         }
     }
@@ -32,9 +32,9 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
         if (code != 2) return
-        val (since, result) = pendingImport ?: return
+        val (since, until, result) = pendingImport ?: return
         pendingImport = null
-        if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) import(since, result) else result.success(-1)
+        if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) import(since, until, result) else result.success(-1)
     }
 
     override fun onCreate(state: Bundle?) {
@@ -128,10 +128,11 @@ class MainActivity : FlutterActivity() {
                     }
                     "import" -> {
                         val since = number("since")
+                        val until = call.argument<Number>("until")?.toLong() ?: Long.MAX_VALUE
                         if (granted(Manifest.permission.READ_SMS)) {
-                            import(since, result)
+                            import(since, until, result)
                         } else {
-                            pendingImport = since to result
+                            pendingImport = Triple(since, until, result)
                             requestPermissions(arrayOf(Manifest.permission.READ_SMS), 2)
                         }
                     }

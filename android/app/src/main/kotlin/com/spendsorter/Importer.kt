@@ -6,12 +6,13 @@ import android.provider.Telephony
 /** Reads past bank SMS from the inbox. Nothing leaves the phone and no popups are shown. */
 object Importer {
     /** Returns how many new payments were saved. */
-    fun run(context: Context, since: Long): Int {
+    fun run(context: Context, since: Long, until: Long = Long.MAX_VALUE): Int {
         val db = Db(context)
         val columns = arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
         val inbox = context.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI, columns,
-            "${Telephony.Sms.DATE} >= ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} ASC",
+            "${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} < ?",
+            arrayOf(since.toString(), until.toString()), "${Telephony.Sms.DATE} ASC",
         ) ?: return 0
         return inbox.use { sms ->
             db.batch {

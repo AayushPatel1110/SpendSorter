@@ -431,6 +431,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             'Last 3 months': 92,
             'Last 12 months': 366,
             'Everything': 0,
+            'From a date till today…': -1,
+            'One day only…': -2,
           }.entries)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(dialog, choice.value),
@@ -439,19 +441,41 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ],
       ),
     );
-    if (days == null) return;
-    final since = days == 0
-        ? 0
-        : DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
+    if (days == null || !mounted) return;
+    var since = 0;
+    int? until;
+    var period = '';
+    if (days > 0) {
+      since =
+          DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
+    } else if (days < 0) {
+      final day = await showDatePicker(
+        context: context,
+        initialDate: DateTime.now(),
+        firstDate: DateTime(2015),
+        lastDate: DateTime.now(),
+        helpText: days == -1 ? 'Import SMS from' : 'Import SMS of',
+        confirmText: 'Import',
+      );
+      if (day == null || !mounted) return;
+      since = day.millisecondsSinceEpoch;
+      if (days == -2) {
+        until =
+            DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch;
+      }
+      final date = '${day.day} ${months[day.month - 1]} ${day.year}';
+      period = days == -1 ? ' since $date' : ' for $date';
+    }
     setState(() => importing = true);
-    final added = await channel.invokeMethod<int>('import', {'since': since});
+    final added = await channel
+        .invokeMethod<int>('import', {'since': since, 'until': until});
     await refresh();
     if (!mounted) return;
     setState(() => importing = false);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(added! < 0
             ? 'Could not read SMS. Allow the SMS permission and try again.'
-            : '$added payments imported')));
+            : '$added payments imported$period')));
   }
 
   /// One row for each payee. The sheet offers to sort all their payments.
