@@ -114,3 +114,8 @@ The release build is signed with the debug key. Use your own signing key before 
 - Android only.
 - Written around HDFC Bank and Nagrik Sahkari Bank messages. Other banks' formats are untested.
 - Email reading covers HDFC only.
+
+## Contributors
+
+- [AayushPatel1110](https://github.com/AayushPatel1110)
+- [aaushpbbt](https://github.com/aaushpbbt)
