@@ -4,9 +4,13 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'calendar.dart';
+import 'search.dart';
 
 const channel = MethodChannel('spend');
-const spendNames = ['Food', 'Cafe', 'Grocery', 'Drinks', 'Petrol', 'Other'];
+/// Sections you added yourself.
+var customNames = <String>[];
+List<String> get spendNames =>
+    ['Food', 'Cafe', 'Grocery', 'Drinks', 'Petrol', ...customNames, 'Other'];
 const incomeNames = ['Salary', 'Friend', 'Refund', 'Other'];
 const icons = {
   'Food': '🍔', 'Cafe': '☕', 'Friend': '🤝', 'Drinks': '🍹', 'Petrol': '⛽',
@@ -20,6 +24,13 @@ const colors = {
   'Petrol': Color(0xFF0D9488), 'Other': Color(0xFF64748B),
   'Unsorted': Color(0xFFCBD5E1),
 };
+String iconOf(String name) => icons[name] ?? '🏷️';
+
+Color colorOf(String name) =>
+    colors[name] ??
+    Colors.primaries[name.codeUnits.fold(0, (a, b) => a + b) %
+        Colors.primaries.length];
+
 const green = Color(0xFF059669);
 const red = Color(0xFFDC2626);
 const accent = Color(0xFF0F766E);
@@ -161,7 +172,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<Txn> txns = [];
   Map<String, String> balances = {}, budgets = {};
   bool listener = true;
-  String span = 'Month', query = '';
+  String span = 'Month';
+  final changed = ValueNotifier(0);
   bool importing = false;
   bool overlay = true, sms = true;
   int tab = 0;
@@ -219,15 +231,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final saved =
         await channel.invokeMapMethod<String, String>('balances');
     final limits = await channel.invokeMapMethod<String, String>('budgets');
+    final mine = await channel.invokeListMethod<String>('sections');
     if (!mounted) return;
     setState(() {
+      customNames = mine ?? [];
       budgets = limits!;
       listener = status!['listener']!;
       balances = saved!;
-      overlay = status!['overlay']!;
+      overlay = status['overlay']!;
       sms = status['sms']!;
       txns = rows!.map(Txn.new).toList();
     });
+    changed.value++;
   }
 
   Future<void> openById(int? id) async {
@@ -301,13 +316,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final name in txn.debit ? spendNames : incomeNames)
               ChoiceChip(
-                label: Text('${icons[name]} $name'),
+                label: Text('${iconOf(name)} $name'),
                 selected: name == txn.category,
                 onSelected: (_) async {
                   // Tapping the chosen section again takes it away.
                   await channel.invokeMethod('sort', {
                     'id': txn.id,
                     'category': name == txn.category ? '' : name,
+                    'note': note,
+                    'others': all,
+                  });
+                  if (sheet.mounted) Navigator.pop(sheet);
+                },
+              ),
+            if (txn.debit)
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 18),
+                label: const Text('New section'),
+                onPressed: () async {
+                  final name = await addSection();
+                  if (name == null) return;
+                  await channel.invokeMethod('sort', {
+                    'id': txn.id,
+                    'category': name,
                     'note': note,
                     'others': all,
                   });
@@ -352,6 +383,52 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// Asks for a name and adds it. Null if nothing was added.
+  Future<String?> addSection() async {
+    final text = await ask('New section name', '', TextInputType.text);
+    final name = text?.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
+    if (name.isEmpty) return null;
+    final added =
+        await channel.invokeMethod<String>('addSection', {'name': name});
+    if (added == null) {
+      say('That name is taken, or you already have 9 of your own');
+      return null;
+    }
+    await refresh();
+    return added;
+  }
+
+  Future<void> removeSection(String name) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text('Remove $name?'),
+        content: const Text('Payments already saved under it keep the name.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    await channel.invokeMethod('removeSection', {'name': name});
+    await refresh();
+  }
+
+  void openSearch() => Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+          builder: (_) => SearchPage(
+              changed: changed,
+              payments: () => txns,
+              row: row,
+              addSection: addSection,
+              removeSection: removeSection)));
 
   Future<void> addCash() async {
     final text = await ask('Cash spent (₹)', '',
@@ -852,7 +929,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           child: Row(children: [
             CircleAvatar(
               backgroundColor: const Color(0x2664748B),
-              child: Text(icons[t.category] ?? (t.debit ? '❔' : '💰')),
+              child: Text(t.category != null
+                  ? iconOf(t.category!)
+                  : (t.debit ? '❔' : '💰')),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -903,11 +982,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
         ]),
       );
-
-  bool matches(Txn t) =>
-      '${t.payee} ${t.note} ${t.account} ${t.category ?? ''} ${rupees(t.paise)}'
-          .toLowerCase()
-          .contains(query);
 
   DateTime get day => picked ?? dateOf(DateTime.now());
 
@@ -1021,7 +1095,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             child: Row(children: [
               CircleAvatar(
                 backgroundColor: const Color(0x2664748B),
-                child: Text(icons[e.key] ?? '❔'),
+                child: Text(e.key == 'Unsorted' ? '❔' : iconOf(e.key)),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1037,7 +1111,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   const SizedBox(height: 6),
                   LinearProgressIndicator(
                     value: all == 0 ? 0 : total(e.value) / all,
-                    color: colors[e.key] ?? colors['Other'],
+                    color: colorOf(e.key),
                     backgroundColor: const Color(0x2664748B),
                     minHeight: 6,
                     borderRadius: BorderRadius.circular(6),
@@ -1080,16 +1154,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ];
   }
 
-  Widget searchBox() => TextFormField(
-        key: const ValueKey('search'),
-        initialValue: query,
-        decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
-            hintText: 'Search name, note, amount, account',
-            isDense: true),
-        onChanged: (text) => setState(() => query = text.toLowerCase()),
-      );
-
   List<Widget> allDays(List<Txn> all) {
     final debits = all.where((t) => t.debit).toList();
     final unsorted = debits.where((t) => t.category == null).toList();
@@ -1120,8 +1184,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (debits.isNotEmpty) breakdown('Where your money went', debits),
       card([
         title('Every payment'),
-        searchBox(),
-        ...history(query.isEmpty ? all : all.where(matches)),
+        ...history(all),
       ]),
     ];
   }
@@ -1490,7 +1553,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         card([
           title('Where it went'),
           for (final e in sections)
-            tapBar(e.key, e.value, spent, colors[e.key] ?? accent),
+            tapBar(e.key, e.value, spent, colorOf(e.key)),
         ]),
       if (debits.isNotEmpty)
         card([
@@ -1774,7 +1837,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ]),
           ),
           for (final e in ranked) ...[
-            tapBar(e.key, e.value, spent, colors[e.key] ?? colors['Other']!),
+            tapBar(e.key, e.value, spent, colorOf(e.key)),
             if (before.isNotEmpty)
               Text(
                   '${(total(e.value) * 100 / spent).round()}% · previous ${rupees(total(oldCategories[e.key] ?? []))}',
@@ -1796,7 +1859,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(children: [
                   Row(children: [
-                    Expanded(child: Text('${icons[name]} $name')),
+                    Expanded(child: Text('${iconOf(name)} $name')),
                     Text(limit == 0
                         ? '${rupees(used)} · no limit'
                         : '${rupees(used)} of ${rupees(limit)}'),
@@ -2059,6 +2122,21 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 subtitle: const Text('Allow notification access'),
                 onTap: () => channel.invokeMethod('allowListener'))
           ]),
+        if (tab == 0)
+          card([
+            InkWell(
+              key: const Key('openSearch'),
+              onTap: openSearch,
+              child: const Row(children: [
+                Icon(Icons.search, color: Colors.grey),
+                SizedBox(width: 12),
+                Expanded(
+                    child: Text('Search all payments',
+                        style: TextStyle(color: Colors.grey))),
+                Icon(Icons.tune, color: Colors.grey),
+              ]),
+            ),
+          ]),
         if (accounts.length > 1)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -2105,7 +2183,7 @@ class Donut extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 20
-            ..color = colors[part.key]!);
+            ..color = colorOf(part.key));
       start += sweep;
     }
   }

@@ -101,11 +101,11 @@ object Popup {
         if (txn.category == null && suggestion != null) {
             box.addView(label("Last time: $suggestion. Tap a section to save.", 13f, grey))
         }
-        val choices = if (txn.debit) CATEGORIES else INCOME
+        val choices = if (txn.debit) Sections.all(context) else INCOME
         choices.chunked(if (txn.debit) 3 else 4).forEachIndexed { index, row ->
             val line = LinearLayout(context)
             row.forEach { name ->
-                line.addView(label((ICONS[name] ?: "") + "\n" + name, 13f, ink).apply {
+                line.addView(label((ICONS[name] ?: "🏷️") + "\n" + name, 13f, ink).apply {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(10), 0, dp(10))
                     background = round(context, if (name == suggestion) picked else soft, 20)
@@ -115,6 +115,10 @@ object Popup {
                         done()
                     }
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            // Keeps a short last row the same width as the others.
+            repeat((if (txn.debit) 3 else 4) - row.size) {
+                line.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
             }
             box.addView(line, LinearLayout.LayoutParams(-1, -2).apply { if (index == 0) topMargin = dp(12) })
         }

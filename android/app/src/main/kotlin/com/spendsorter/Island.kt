@@ -70,7 +70,7 @@ object Island {
         val counts = Db(context).all().filter { it.debit }.groupingBy { it.category }.eachCount()
         // Food and Cafe until there is history.
         val suggested = Db(context).suggest(txn)
-        return CATEGORIES.sortedByDescending { if (it == suggested) Int.MAX_VALUE else counts[it] ?: 0 }.take(2)
+        return Sections.all(context).sortedByDescending { if (it == suggested) Int.MAX_VALUE else counts[it] ?: 0 }.take(2)
     }
 
     /** Removes it once its payment has a section or is deleted. */

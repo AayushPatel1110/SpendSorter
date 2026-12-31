@@ -105,9 +105,19 @@ class MainActivity : FlutterActivity() {
                     }
                     "reset" -> {
                         db.reset()
+                        Sections.clear(this@MainActivity)
                         Reminder.clearIfDone(this@MainActivity)
                         balances.edit().clear().apply()
                         budgets.edit().clear().apply()
+                        result.success(null)
+                    }
+                    "sections" -> result.success(Sections.custom(this@MainActivity))
+                    "addSection" -> {
+                        val added = Sections.add(this@MainActivity, string("name"))
+                        result.success(if (added) Sections.custom(this@MainActivity).last() else null)
+                    }
+                    "removeSection" -> {
+                        Sections.remove(this@MainActivity, string("name"))
                         result.success(null)
                     }
                     "addCash" -> result.success(

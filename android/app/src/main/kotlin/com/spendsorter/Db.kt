@@ -19,7 +19,7 @@ data class Txn(
 private const val WINDOW = 15 * 60 * 1000L
 private val LOCK = Any() // SMS and email can arrive on different threads.
 
-class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "spend.db", null, 4) {
+class Db(private val context: Context) : SQLiteOpenHelper(context.applicationContext, "spend.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE txn(id INTEGER PRIMARY KEY, uniq TEXT UNIQUE, paise INTEGER, debit INTEGER, payee TEXT, payee_key TEXT, category TEXT, note TEXT, time INTEGER, account TEXT, source TEXT, app TEXT, sms INTEGER DEFAULT 0, mail INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE payee(payee_key TEXT PRIMARY KEY, category TEXT)")
@@ -179,7 +179,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "spend
     /** The section chosen last time for this payee. Only offered, never saved by itself. */
     fun suggest(txn: Txn): String? =
         if (!txn.debit) null
-        else remembered(txn.payeeKey)?.takeIf { it in CATEGORIES } ?: Parser.guess(txn.payee)
+        else remembered(txn.payeeKey)?.takeIf { it in Sections.all(context) } ?: Parser.guess(txn.payee)
 
     /** Sets or clears the section. [others] also sorts this payee's waiting payments. */
     fun sort(txn: Txn, category: String?, note: String, others: Boolean = false) {
