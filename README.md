@@ -2,6 +2,8 @@
 
 An Android app that records what you spend and receive, and sorts it into sections, so you can see where every rupee went. Built with Flutter and Kotlin.
 
+**[Download the Android app (APK, 50 MB)](https://github.com/AayushPatel1110/SpendSorter/raw/download/SpendSorter.apk)**
+
 ## Features
 
 ### Recording payments
@@ -36,7 +38,7 @@ An Android app that records what you spend and receive, and sorts it into sectio
 
 ## Install
 
-1. Build the APK (see [Build](#build)) or download it from Releases, if one is published.
+1. On your Android phone, download the app: **[SpendSorter.apk](https://github.com/AayushPatel1110/SpendSorter/raw/download/SpendSorter.apk)**. You can also build it yourself (see [Build](#build)).
 2. Open it on your phone and allow installing from that source.
 3. Open the app and allow SMS, display over other apps, and notification access.
 4. If Android greys out a permission, open **Settings > Apps > Spend Sorter > ⋮ > Allow restricted settings**.
