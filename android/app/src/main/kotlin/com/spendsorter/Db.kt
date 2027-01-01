@@ -179,7 +179,9 @@ class Db(private val context: Context) : SQLiteOpenHelper(context.applicationCon
     /** The section chosen last time for this payee. Only offered, never saved by itself. */
     fun suggest(txn: Txn): String? =
         if (!txn.debit) null
-        else remembered(txn.payeeKey)?.takeIf { it in Sections.all(context) } ?: Parser.guess(txn.payee)
+        else Sections.all(context).let { kept ->
+            remembered(txn.payeeKey)?.takeIf { it in kept } ?: Parser.guess(txn.payee)?.takeIf { it in kept }
+        }
 
     /** Sets or clears the section. [others] also sorts this payee's waiting payments. */
     fun sort(txn: Txn, category: String?, note: String, others: Boolean = false) {

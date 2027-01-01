@@ -107,10 +107,10 @@ class _SearchPageState extends State<SearchPage> {
     Widget chip(String label, String? value) => Padding(
           padding: const EdgeInsets.only(right: 8),
           child: GestureDetector(
-            onLongPress: customNames.contains(value)
+            onLongPress: spendNames.contains(value)
                 ? () async {
                     await widget.removeSection(value!);
-                    if (mounted && !customNames.contains(value)) {
+                    if (mounted && !spendNames.contains(value)) {
                       setState(() => section = null);
                     }
                   }

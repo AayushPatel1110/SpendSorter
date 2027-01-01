@@ -115,7 +115,12 @@ class MainActivity : FlutterActivity() {
                     "sectionIcons" -> result.success(Sections.icons(this@MainActivity))
                     "addSection" -> {
                         val added = Sections.add(this@MainActivity, string("name"), string("icon"))
-                        result.success(if (added) Sections.custom(this@MainActivity).last() else null)
+                        result.success(added)
+                    }
+                    "hiddenSections" -> result.success(Sections.hidden(this@MainActivity))
+                    "restoreSection" -> {
+                        Sections.restore(this@MainActivity, string("name"))
+                        result.success(null)
                     }
                     "removeSection" -> {
                         Sections.remove(this@MainActivity, string("name"))

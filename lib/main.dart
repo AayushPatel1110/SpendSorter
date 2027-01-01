@@ -7,15 +7,21 @@ import 'calendar.dart';
 import 'search.dart';
 
 const channel = MethodChannel('spend');
-/// Sections you added yourself.
+/// Labels you added yourself, and built-in ones you removed.
 var customNames = <String>[];
+var hiddenNames = <String>[];
 var customIcons = <String, String>{};
 const labelIcons = [
   '🏷️', '🏠', '🚕', '🎬', '🛍️', '💊', '📚', '🏋️', '🐶', '📱', '💡', '✈️',
   '🎁', '👕', '💇', '🎮',
 ];
-List<String> get spendNames =>
-    ['Food', 'Cafe', 'Grocery', 'Drinks', 'Petrol', ...customNames, 'Other'];
+const builtInNames = ['Food', 'Cafe', 'Grocery', 'Drinks', 'Petrol', 'Other'];
+List<String> get spendNames => [
+      for (final name in builtInNames)
+        if (name != 'Other' && !hiddenNames.contains(name)) name,
+      ...customNames,
+      if (!hiddenNames.contains('Other')) 'Other',
+    ];
 const incomeNames = ['Salary', 'Friend', 'Refund', 'Other'];
 const icons = {
   'Food': '🍔', 'Cafe': '☕', 'Friend': '🤝', 'Drinks': '🍹', 'Petrol': '⛽',
@@ -239,10 +245,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final mine = await channel.invokeListMethod<String>('sections');
     final chosen =
         await channel.invokeMapMethod<String, String>('sectionIcons');
+    final gone = await channel.invokeListMethod<String>('hiddenSections');
     if (!mounted) return;
     setState(() {
       customNames = mine ?? [];
       customIcons = chosen ?? {};
+      hiddenNames = gone ?? [];
       budgets = limits!;
       listener = status!['listener']!;
       balances = saved!;
@@ -322,7 +330,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               ),
             ),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final name in txn.debit ? spendNames : incomeNames)
+            for (final name in {
+              ...txn.debit ? spendNames : incomeNames,
+              // Still shown if its label was removed, so it can be cleared.
+              if (txn.category != null) txn.category!,
+            })
               ChoiceChip(
                 label: Text('${iconOf(name)} $name'),
                 selected: name == txn.category,
@@ -448,11 +460,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       builder: (dialog) => SimpleDialog(
         title: const Text('My labels'),
         children: [
-          if (customNames.isEmpty)
-            const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24),
-                child: Text('None yet. Add one for what you spend on most.')),
-          for (final name in customNames)
+          for (final name in spendNames)
             ListTile(
               leading: Text(iconOf(name), style: const TextStyle(fontSize: 22)),
               title: Text(name),
@@ -472,12 +480,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             },
             child: const Text('+ New label'),
           ),
+          if (hiddenNames.isNotEmpty)
+            const Padding(
+                padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
+                child: Text('Removed', style: TextStyle(color: Colors.grey))),
+          for (final name in hiddenNames)
+            ListTile(
+              leading: Text(iconOf(name), style: const TextStyle(fontSize: 22)),
+              title: Text(name),
+              trailing: TextButton(
+                onPressed: () async {
+                  Navigator.pop(dialog);
+                  await channel
+                      .invokeMethod('restoreSection', {'name': name});
+                  await refresh();
+                },
+                child: const Text('Restore'),
+              ),
+            ),
         ],
       ),
     );
   }
 
   Future<void> removeSection(String name) async {
+    if (spendNames.length == 1) return say('Keep at least one label');
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
