@@ -185,7 +185,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   bool listener = true;
   String span = 'Month';
   final changed = ValueNotifier(0);
-  bool importing = false;
+  bool importing = false, updating = false;
+  Map<String, String>? update; // A newer version on GitHub.
+  DateTime? lookedForUpdate;
   bool overlay = true, sms = true;
   int tab = 0;
   String? account;
@@ -206,6 +208,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     refresh().then((_) async {
       await openById(await channel.invokeMethod<int>('initial'));
       await checkMailQuietly();
+      await checkUpdate();
     });
   }
 
@@ -218,7 +221,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   // Reload after returning from settings or after the popup saved something.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) refresh().then((_) => checkMailQuietly());
+    if (state == AppLifecycleState.resumed) refresh().then((_) async {
+        await checkMailQuietly();
+        await checkUpdate();
+      });
+    
   }
 
   bool checkingMail = false;
@@ -234,6 +241,39 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     } finally {
       checkingMail = false;
     }
+  }
+
+  /// Looks at most once an hour, and stays quiet unless you asked.
+  Future<void> checkUpdate({bool asked = false}) async {
+    final last = lookedForUpdate;
+    if (!asked &&
+        last != null &&
+        DateTime.now().difference(last) < const Duration(hours: 1)) {
+      return;
+    }
+    lookedForUpdate = DateTime.now();
+    try {
+      final found =
+          await channel.invokeMapMethod<String, String>('checkUpdate');
+      if (!mounted) return;
+      setState(() => update = found);
+      if (asked) {
+        say(found == null
+            ? 'You have the latest version'
+            : 'Version ${found['name']} is ready on Home');
+      }
+    } on PlatformException {
+      if (asked && mounted) say('Could not check. Are you online?');
+    }
+  }
+
+  Future<void> installUpdate() async {
+    setState(() => updating = true);
+    final problem = await channel
+        .invokeMethod<String>('installUpdate', {'sha256': update!['sha256']});
+    if (!mounted) return;
+    setState(() => updating = false);
+    if (problem != null) say(problem);
   }
 
   Future<void> refresh() async {
@@ -771,6 +811,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 ? 'Use a Google app password, not your normal password.'
                 : 'Connected: $current'),
             if (current == null) ...[
+              const SizedBox(height: 8),
+              const Text(
+                  '1. Turn on 2-Step Verification.\n'
+                  '2. Tap below and create an app password.\n'
+                  '3. Copy it and paste it here.',
+                  style: TextStyle(fontSize: 13)),
+              TextButton.icon(
+                onPressed: () => channel.invokeMethod('appPasswords'),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('Get app password'),
+              ),
               TextField(
                 decoration: const InputDecoration(labelText: 'Gmail address'),
                 keyboardType: TextInputType.emailAddress,
@@ -2266,6 +2317,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   value: appearance, child: const Text('Appearance')),
               PopupMenuItem(value: myLabels, child: const Text('My labels')),
               PopupMenuItem(
+                  value: () => checkUpdate(asked: true),
+                  child: const Text('Check for updates')),
+              PopupMenuItem(
                   value: collected, child: const Text('Collected payments')),
               PopupMenuItem(
                   value: () => channel.invokeMethod('island'),
@@ -2337,6 +2391,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
       body: ListView(padding: const EdgeInsets.only(bottom: 180), children: [
         if (importing) const LinearProgressIndicator(),
+        if (update != null && tab == 0)
+          card(color: const Color(0x332563EB), [
+            title('Update available: version ${update!['name']}'),
+            const Text('Your entries are kept.'),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton(
+                onPressed: updating ? null : installUpdate,
+                child: Text(updating ? 'Downloading…' : 'Update'),
+              ),
+            ),
+          ]),
         if (!overlay)
           card([
             ListTile(

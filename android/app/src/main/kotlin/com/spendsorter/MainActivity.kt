@@ -208,6 +208,32 @@ class MainActivity : FlutterActivity() {
                         getSharedPreferences("ui", MODE_PRIVATE).edit().putString("mode", string("mode")).apply()
                         result.success(null)
                     }
+                    "checkUpdate" -> thread {
+                        try {
+                            val found = Update.newer(this@MainActivity)
+                            runOnUiThread { result.success(found) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("update", e.message, null) }
+                        }
+                    }
+                    "installUpdate" -> if (!Update.allowed(this@MainActivity)) {
+                        result.success("Allow installs from Spend Sorter, then tap Update again")
+                    } else {
+                        val sha256 = string("sha256")
+                        thread {
+                            val error = try {
+                                Update.install(this@MainActivity, sha256)
+                                null
+                            } catch (e: Exception) {
+                                "Update failed: ${e.message ?: e.javaClass.simpleName}"
+                            }
+                            runOnUiThread { result.success(error) }
+                        }
+                    }
+                    "appPasswords" -> {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords")))
+                        result.success(null)
+                    }
                     "initial" -> result.success(takeTxnId())
                     else -> result.notImplemented()
                 }

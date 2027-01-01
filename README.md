@@ -9,6 +9,7 @@ An Android app that records what you spend and receive, and sorts it into sectio
 ### Recording payments
 - Reads bank SMS as they arrive, and can import past SMS: recent months, everything, from a date, or a single day
 - Search every payment by name, note, amount, account, date or anything else, and filter by section and date range
+- Update from inside the app when a newer version is on GitHub
 - Create your own labels with icons, and remove any label you do not use
 - See your total balance drop as you spend
 - Enter your monthly income to see spent, saved and expected savings
@@ -100,7 +101,7 @@ It opens the inbox read-only and looks for mail whose sender contains `hdfcbank`
 
 ## Privacy
 
-The app asks to read SMS and notifications. Payments are stored on the phone. The only network connection the app's code makes is to Gmail, and only if you connect it.
+The app asks to read SMS and notifications. Payments are stored on the phone. The app's code connects to the internet for two things: Gmail, only if you connect it, and GitHub, to check for and download updates. Nothing about your payments is sent to GitHub.
 
 Read the code before you give any build these permissions.
 
