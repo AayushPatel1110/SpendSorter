@@ -1,12 +1,14 @@
 package com.spendsorter
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -232,6 +234,15 @@ class MainActivity : FlutterActivity() {
                     }
                     "appPasswords" -> {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords")))
+                        result.success(null)
+                    }
+                    "appVersion" -> result.success(packageManager.getPackageInfo(packageName, 0).versionName)
+                    "openLink" -> {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(string("url"))))
+                        } catch (e: ActivityNotFoundException) {
+                            Toast.makeText(this@MainActivity, "No browser found", Toast.LENGTH_SHORT).show()
+                        }
                         result.success(null)
                     }
                     "initial" -> result.success(takeTxnId())

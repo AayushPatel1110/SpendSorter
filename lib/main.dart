@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'about.dart';
 import 'calendar.dart';
 import 'search.dart';
 
@@ -2328,6 +2329,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               PopupMenuItem(
                   value: testAlert, child: const Text('Test with SMS text')),
               PopupMenuItem(value: reset, child: const Text('Reset all data')),
+              PopupMenuItem(
+                  value: () => Navigator.push(context,
+                      MaterialPageRoute<void>(builder: (_) => const AboutPage())),
+                  child: const Text('About')),
             ],
           ),
         ],
