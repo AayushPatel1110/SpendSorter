@@ -644,11 +644,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await refresh();
   }
 
-  Future<void> importSms() async {
+  /// Asks which payments to take. Null if you backed out. [until] is not
+  /// included, and [label] reads like " since 5 January 2027".
+  Future<({int since, int? until, String label})?> choosePeriod(
+      String heading, String verb) async {
     final days = await showDialog<int>(
       context: context,
       builder: (dialog) => SimpleDialog(
-        title: const Text('Import past bank SMS'),
+        title: Text(heading),
         children: [
           for (final choice in const {
             'Last 3 months': 92,
@@ -664,10 +667,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ],
       ),
     );
-    if (days == null || !mounted) return;
+    if (days == null || !mounted) return null;
     var since = 0;
     int? until;
-    var period = '';
+    var label = '';
     if (days > 0) {
       since =
           DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
@@ -677,18 +680,73 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         initialDate: DateTime.now(),
         firstDate: DateTime(2015),
         lastDate: DateTime.now(),
-        helpText: days == -1 ? 'Import SMS from' : 'Import SMS of',
-        confirmText: 'Import',
+        helpText: days == -1 ? '$verb from' : '$verb one day',
+        confirmText: verb,
       );
-      if (day == null || !mounted) return;
+      if (day == null || !mounted) return null;
       since = day.millisecondsSinceEpoch;
       if (days == -2) {
         until =
             DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch;
       }
       final date = '${day.day} ${months[day.month - 1]} ${day.year}';
-      period = days == -1 ? ' since $date' : ' for $date';
+      label = days == -1 ? ' since $date' : ' for $date';
     }
+    return (since: since, until: until, label: label);
+  }
+
+  Future<void> exportExcel() async {
+    final period = await choosePeriod('Export to Excel', 'Export');
+    if (period == null) return;
+    final items = txns.where((t) {
+      final at = t.time.millisecondsSinceEpoch;
+      return at >= period.since && (period.until == null || at < period.until!);
+    }).toList()
+      ..sort((a, b) => a.time.compareTo(b.time));
+    if (items.isEmpty) return say('No payments${period.label} to export');
+    String two(int n) => n.toString().padLeft(2, '0');
+    final now = DateTime.now();
+    final error = await channel.invokeMethod<String>('export', {
+      'name': 'SpendSorter-${now.year}-${two(now.month)}-${two(now.day)}.xlsx',
+      'rows': [
+        [
+          'Date', 'Time', 'Bank', 'Name', 'Label', 'Debit', 'Credit', 'Note',
+          'Reference', 'Seen in',
+        ],
+        for (final t in items)
+          [
+            // Excel counts days from the end of 1899.
+            DateTime.utc(t.time.year, t.time.month, t.time.day)
+                .difference(DateTime.utc(1899, 12, 30))
+                .inDays,
+            '${two(t.time.hour)}:${two(t.time.minute)}',
+            bankOf(t.account),
+            t.payee,
+            t.category ?? (t.debit ? 'Details not added' : ''),
+            t.debit ? t.paise / 100 : null,
+            t.debit ? null : t.paise / 100,
+            t.note,
+            t.reference,
+            [
+              if (t.sms) 'SMS',
+              if (t.mail) 'Email',
+              if (t.app != null) t.app!,
+              if (t.source == 'manual') 'Added by you',
+            ].join(', '),
+          ],
+      ],
+    });
+    if (error == null) {
+      say('${items.length} ${items.length == 1 ? 'payment' : 'payments'} saved to Excel');
+    } else if (error.isNotEmpty) {
+      say(error);
+    }
+  }
+
+  Future<void> importSms() async {
+    final period = await choosePeriod('Import past bank SMS', 'Import');
+    if (period == null) return;
+    final since = period.since, until = period.until;
     setState(() => importing = true);
     final added = await channel
         .invokeMethod<int>('import', {'since': since, 'until': until});
@@ -698,7 +756,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(added! < 0
             ? 'Could not read SMS. Allow the SMS permission and try again.'
-            : '$added payments imported$period')));
+            : '$added payments imported${period.label}')));
   }
 
   /// One row for each payee. The sheet offers to sort all their payments.
@@ -2311,6 +2369,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               tooltip: 'Import past SMS',
               onPressed: importing ? null : importSms,
               icon: const Icon(Icons.download_outlined)),
+          IconButton(
+              tooltip: 'Export to Excel',
+              onPressed: exportExcel,
+              icon: const Icon(Icons.upload_file_outlined)),
           PopupMenuButton<VoidCallback>(
             onSelected: (run) => run(),
             itemBuilder: (_) => [

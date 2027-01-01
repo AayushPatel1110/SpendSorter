@@ -47,6 +47,7 @@ class AboutPage extends StatelessWidget {
             'Shows a popup to label each payment',
             'Search, filters, calendar and analytics',
             'Balance, monthly income and savings',
+            'Exports your payments to Excel',
           ])
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),

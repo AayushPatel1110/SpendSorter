@@ -9,6 +9,7 @@ An Android app that records what you spend and receive, and sorts it into sectio
 ### Recording payments
 - Reads bank SMS as they arrive, and can import past SMS: recent months, everything, from a date, or a single day
 - Search every payment by name, note, amount, account, date or anything else, and filter by section and date range
+- Export payments to an Excel file, for any period
 - Update from inside the app when a newer version is on GitHub
 - Create your own labels with icons, and remove any label you do not use
 - See your total balance drop as you spend

@@ -19,6 +19,7 @@ class MainActivity : FlutterActivity() {
     private val db by lazy { Db(this) }
     private var channel: MethodChannel? = null
     private var pendingImport: Triple<Long, Long, MethodChannel.Result>? = null
+    private var pendingExport: Pair<List<List<Any?>>, MethodChannel.Result>? = null
     private val balances by lazy { getSharedPreferences("balances", MODE_PRIVATE) }
     private val budgets by lazy { getSharedPreferences("budgets", MODE_PRIVATE) }
 
@@ -26,6 +27,25 @@ class MainActivity : FlutterActivity() {
         thread {
             val added = try { Importer.run(this, since, until) } catch (e: Exception) { -1 }
             runOnUiThread { result.success(added) }
+        }
+    }
+
+    /** Writes the workbook where you chose to save it. An empty answer means you backed out. */
+    override fun onActivityResult(code: Int, outcome: Int, data: Intent?) {
+        super.onActivityResult(code, outcome, data)
+        if (code != 3) return
+        val (rows, result) = pendingExport ?: return
+        pendingExport = null
+        val target = data?.data
+        if (outcome != RESULT_OK || target == null) return result.success("")
+        thread {
+            val error = try {
+                contentResolver.openOutputStream(target, "wt")!!.use { Xlsx.write(it, rows) }
+                null
+            } catch (e: Exception) {
+                "Could not save: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread { result.success(error) }
         }
     }
 
@@ -235,6 +255,20 @@ class MainActivity : FlutterActivity() {
                     "appPasswords" -> {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords")))
                         result.success(null)
+                    }
+                    "export" -> {
+                        pendingExport?.second?.success("")
+                        pendingExport = call.argument<List<List<Any?>>>("rows")!! to result
+                        val save = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                            .putExtra(Intent.EXTRA_TITLE, string("name"))
+                        try {
+                            startActivityForResult(save, 3)
+                        } catch (e: ActivityNotFoundException) {
+                            pendingExport = null
+                            result.success("This phone has no file picker")
+                        }
                     }
                     "appVersion" -> result.success(packageManager.getPackageInfo(packageName, 0).versionName)
                     "openLink" -> {
