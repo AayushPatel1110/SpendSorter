@@ -9,6 +9,11 @@ import 'search.dart';
 const channel = MethodChannel('spend');
 /// Sections you added yourself.
 var customNames = <String>[];
+var customIcons = <String, String>{};
+const labelIcons = [
+  '🏷️', '🏠', '🚕', '🎬', '🛍️', '💊', '📚', '🏋️', '🐶', '📱', '💡', '✈️',
+  '🎁', '👕', '💇', '🎮',
+];
 List<String> get spendNames =>
     ['Food', 'Cafe', 'Grocery', 'Drinks', 'Petrol', ...customNames, 'Other'];
 const incomeNames = ['Salary', 'Friend', 'Refund', 'Other'];
@@ -24,7 +29,7 @@ const colors = {
   'Petrol': Color(0xFF0D9488), 'Other': Color(0xFF64748B),
   'Unsorted': Color(0xFFCBD5E1),
 };
-String iconOf(String name) => icons[name] ?? '🏷️';
+String iconOf(String name) => icons[name] ?? customIcons[name] ?? '🏷️';
 
 Color colorOf(String name) =>
     colors[name] ??
@@ -232,9 +237,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         await channel.invokeMapMethod<String, String>('balances');
     final limits = await channel.invokeMapMethod<String, String>('budgets');
     final mine = await channel.invokeListMethod<String>('sections');
+    final chosen =
+        await channel.invokeMapMethod<String, String>('sectionIcons');
     if (!mounted) return;
     setState(() {
       customNames = mine ?? [];
+      customIcons = chosen ?? {};
       budgets = limits!;
       listener = status!['listener']!;
       balances = saved!;
@@ -332,7 +340,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             if (txn.debit)
               ActionChip(
                 avatar: const Icon(Icons.add, size: 18),
-                label: const Text('New section'),
+                label: const Text('New label'),
                 onPressed: () async {
                   final name = await addSection();
                   if (name == null) return;
@@ -384,19 +392,89 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
-  /// Asks for a name and adds it. Null if nothing was added.
+  /// Asks for a name and an icon and adds the label. Null if nothing was added.
   Future<String?> addSection() async {
-    final text = await ask('New section name', '', TextInputType.text);
-    final name = text?.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
-    if (name.isEmpty) return null;
-    final added =
-        await channel.invokeMethod<String>('addSection', {'name': name});
+    var text = '', icon = labelIcons.first;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('New label'),
+        content: SingleChildScrollView(
+          child: StatefulBuilder(
+            builder: (_, redraw) =>
+                Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                maxLength: 14,
+                decoration: const InputDecoration(hintText: 'Name, e.g. Rent'),
+                onChanged: (value) => text = value,
+              ),
+              Wrap(spacing: 4, runSpacing: 4, children: [
+                for (final choice in labelIcons)
+                  ChoiceChip(
+                    label: Text(choice),
+                    showCheckmark: false,
+                    selected: choice == icon,
+                    onSelected: (_) => redraw(() => icon = choice),
+                  ),
+              ]),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Add')),
+        ],
+      ),
+    );
+    final name = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (ok != true || name.isEmpty) return null;
+    final added = await channel
+        .invokeMethod<String>('addSection', {'name': name, 'icon': icon});
     if (added == null) {
       say('That name is taken, or you already have 9 of your own');
       return null;
     }
     await refresh();
     return added;
+  }
+
+  Future<void> myLabels() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: const Text('My labels'),
+        children: [
+          if (customNames.isEmpty)
+            const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 24),
+                child: Text('None yet. Add one for what you spend on most.')),
+          for (final name in customNames)
+            ListTile(
+              leading: Text(iconOf(name), style: const TextStyle(fontSize: 22)),
+              title: Text(name),
+              trailing: IconButton(
+                tooltip: 'Remove $name',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () async {
+                  Navigator.pop(dialog);
+                  await removeSection(name);
+                },
+              ),
+            ),
+          SimpleDialogOption(
+            onPressed: () async {
+              Navigator.pop(dialog);
+              await addSection();
+            },
+            child: const Text('+ New label'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> removeSection(String name) async {
@@ -433,7 +511,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> addCash() async {
     final text = await ask('Cash spent (₹)', '',
         const TextInputType.numberWithOptions(decimal: true));
-    final amount = double.tryParse(text ?? '');
+    final amount = double.tryParse(text?.replaceAll(',', '') ?? '');
     if (amount == null || amount <= 0) return;
     await openById(await channel
         .invokeMethod<int>('addCash', {'paise': (amount * 100).round()}));
@@ -609,7 +687,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> setBudget(String name) async {
     final text = await ask('Monthly budget for $name (₹, 0 removes it)', '',
         TextInputType.number);
-    final amount = double.tryParse(text ?? '');
+    final amount = double.tryParse(text?.replaceAll(',', '') ?? '');
     if (amount == null || amount < 0) return;
     await channel.invokeMethod(
         'setBudget', {'category': name, 'paise': (amount * 100).round()});
@@ -1133,6 +1211,148 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ]);
   }
 
+  /// What is left of the balances you entered. It drops as you spend.
+  Widget balanceCard() {
+    final tracked = balances.keys
+        .where((name) => account == null || name == account)
+        .toList()
+      ..sort();
+    var spent = 0, left = 0;
+    for (final name in tracked) {
+      final parts = balances[name]!.split('|');
+      final from = DateTime.fromMillisecondsSinceEpoch(int.parse(parts[1]));
+      left += balanceOf(name);
+      spent += total(txns.where(
+          (t) => t.debit && t.account == name && t.time.isAfter(from)));
+    }
+    // Spending from these does not lower the figure, so say so.
+    final missing = tracked.isEmpty
+        ? <String>[]
+        : accountNames
+            .where((name) =>
+                !balances.containsKey(name) &&
+                (account == null || name == account) &&
+                txns.any((t) => t.debit && t.account == name))
+            .toList();
+    const faint = TextStyle(color: Colors.grey, fontSize: 12);
+    return card([
+      const Text('Total balance', style: TextStyle(color: Colors.grey)),
+      Text(tracked.isEmpty ? 'Not set' : rupees(left),
+          style: TextStyle(
+              fontSize: 36,
+              fontWeight: FontWeight.w700,
+              color: left < 0 ? red : null)),
+      Text(
+          tracked.isEmpty
+              ? 'Enter what you have now. Each payment after that lowers it.'
+              : '${rupees(spent)} spent since you set it',
+          style: faint),
+      if (tracked.length > 1)
+        for (final name in tracked)
+          Row(children: [
+            Expanded(child: Text(shownAccount(name))),
+            Text(rupees(balanceOf(name))),
+          ]),
+      if (missing.isNotEmpty)
+        Text('Not counted, no balance set: ${missing.map(shownAccount).join(', ')}',
+            style: faint),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, children: [
+        FilledButton.tonal(
+            onPressed: () => money('setBalance', 'Set current balance'),
+            child: const Text('Set balance')),
+        OutlinedButton(
+            onPressed: () => money('addFunds', 'Add funds'),
+            child: const Text('Add funds')),
+      ]),
+    ]);
+  }
+
+  Future<void> setIncome() async {
+    final text = await ask(
+        'Monthly income (₹, 0 removes it)', '', TextInputType.number);
+    final amount = double.tryParse(text?.replaceAll(',', '') ?? '');
+    if (amount == null || amount < 0) return;
+    await channel.invokeMethod(
+        'setBudget', {'category': '_income', 'paise': (amount * 100).round()});
+    await refresh();
+  }
+
+  /// Income against spending for one month, over all accounts.
+  Widget savingsCard(DateTime of) {
+    final income = int.tryParse(budgets['_income'] ?? '') ?? 0;
+    final spent = total(txns.where((t) =>
+        t.debit && t.time.year == of.year && t.time.month == of.month));
+    final today = DateTime.now();
+    final current = of.year == today.year && of.month == today.month;
+    final length = DateTime(of.year, of.month + 1, 0).day;
+    // A few days are needed before the pace means anything.
+    final early = current && today.day < 5;
+    final expected = !current
+        ? spent
+        : (spent / today.day * length).round();
+    var planned = 0;
+    for (final name in spendNames) {
+      planned += int.tryParse(budgets[name] ?? '') ?? 0;
+    }
+    Widget line(String label, String value, {Color? color}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            Expanded(child: Text(label)),
+            const SizedBox(width: 8),
+            Text(value,
+                style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+          ]),
+        );
+    final saved = income - spent;
+    return card([
+      title('Savings · ${months[of.month - 1]}'
+          '${account == null ? '' : ' · all accounts'}'),
+      if (income > 0) ...[
+        Text(rupees(saved.abs()),
+            style: TextStyle(
+                fontSize: 30,
+                fontWeight: FontWeight.w700,
+                color: saved < 0 ? red : green)),
+        Text(
+            saved < 0
+                ? 'spent more than your income'
+                : current
+                    ? 'left to save so far'
+                    : 'saved',
+            style: const TextStyle(color: Colors.grey, fontSize: 12)),
+        const SizedBox(height: 8),
+        LinearProgressIndicator(
+          value: min(1, spent / income),
+          color: saved < 0 ? red : green,
+          backgroundColor: const Color(0x2664748B),
+          minHeight: 8,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        const SizedBox(height: 8),
+        line('Monthly income', rupees(income)),
+      ],
+      line('Spent', rupees(spent)),
+      if (planned > 0) line('Planned in budgets', rupees(planned)),
+      if (current)
+        line('Expected by month end',
+            early ? 'After 5 days' : rupees(expected)),
+      if (current && income > 0 && !early)
+        line(
+            expected > income ? 'Expected shortfall' : 'Expected savings',
+            rupees((income - expected).abs()),
+            color: expected > income ? red : green),
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.tonal(
+            onPressed: setIncome,
+            child: Text(
+                income > 0 ? 'Change income' : 'Set monthly income')),
+      ),
+    ]);
+  }
+
   /// Every payment, under a heading for its day with what that day cost.
   List<Widget> history(Iterable<Txn> items) {
     final days = group(items, (t) => dateOf(t.time).toIso8601String());
@@ -1176,6 +1396,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ('Money received', rupees(total(all.where((t) => !t.debit)))),
             ('Average per day', rupees(spent ~/ days)),
           ]),
+      balanceCard(),
+      savingsCard(DateTime(today.year, today.month)),
       if (unsorted.isNotEmpty)
         card(color: const Color(0x26F59E0B), [
           title('Waiting for a section (${unsorted.length})'),
@@ -1276,10 +1498,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final monthSpent = total(inMonth.where((t) => t.debit));
     final unsorted =
         inMonth.where((t) => t.debit && t.category == null).toList();
-    final tracked = balances.keys
-        .where((name) => account == null || name == account)
-        .toList()
-      ..sort();
     final today = dateOf(DateTime.now());
     final thisMonth = day.year == today.year && day.month == today.month;
     final length = DateTime(day.year, day.month + 1, 0).day;
@@ -1322,6 +1540,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           '${debits.length == 1 ? '1 payment' : '${debits.length} payments'}'
               '${received == 0 ? '' : ' · ${rupees(received)} received'}',
           facts),
+      balanceCard(),
+      savingsCard(DateTime(day.year, day.month)),
       if (unsorted.isNotEmpty)
         card(color: const Color(0x26F59E0B), [
           title('Waiting for a section (${unsorted.length})'),
@@ -1342,29 +1562,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (!inMonth.any((t) => dateOf(t.time).isBefore(day)))
           const Text('No earlier payments this month.',
               style: TextStyle(color: Colors.grey)),
-      ]),
-      card([
-        const Text('Account balance', style: TextStyle(color: Colors.grey)),
-        Text(
-            tracked.isEmpty
-                ? 'Not set'
-                : rupees(tracked.fold(0, (sum, a) => sum + balanceOf(a))),
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
-        if (tracked.length > 1)
-          for (final name in tracked)
-            Row(children: [
-              Expanded(child: Text(shownAccount(name))),
-              Text(rupees(balanceOf(name))),
-            ]),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, children: [
-          FilledButton.tonal(
-              onPressed: () => money('setBalance', 'Set current balance'),
-              child: const Text('Set balance')),
-          OutlinedButton(
-              onPressed: () => money('addFunds', 'Add funds'),
-              child: const Text('Add funds')),
-        ]),
       ]),
     ];
   }
@@ -1844,8 +2041,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   style: const TextStyle(color: Colors.grey, fontSize: 12)),
           ],
         ]),
+      savingsCard(month),
       card([
         title('Monthly budgets · ${months[month.month - 1]}'),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ActionChip(
+            avatar: const Icon(Icons.add, size: 18),
+            label: const Text('New label'),
+            onPressed: addSection,
+          ),
+        ),
         const Text('Tap a section to set its limit.',
             style: TextStyle(color: Colors.grey, fontSize: 12)),
         for (final name in spendNames)
@@ -2031,6 +2237,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             itemBuilder: (_) => [
               PopupMenuItem(
                   value: appearance, child: const Text('Appearance')),
+              PopupMenuItem(value: myLabels, child: const Text('My labels')),
               PopupMenuItem(
                   value: collected, child: const Text('Collected payments')),
               PopupMenuItem(

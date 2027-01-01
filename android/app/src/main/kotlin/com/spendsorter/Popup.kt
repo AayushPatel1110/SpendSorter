@@ -105,7 +105,7 @@ object Popup {
         choices.chunked(if (txn.debit) 3 else 4).forEachIndexed { index, row ->
             val line = LinearLayout(context)
             row.forEach { name ->
-                line.addView(label((ICONS[name] ?: "🏷️") + "\n" + name, 13f, ink).apply {
+                line.addView(label((ICONS[name] ?: Sections.icon(context, name)) + "\n" + name, 13f, ink).apply {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(10), 0, dp(10))
                     background = round(context, if (name == suggestion) picked else soft, 20)

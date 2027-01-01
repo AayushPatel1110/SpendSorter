@@ -110,7 +110,9 @@ class _SearchPageState extends State<SearchPage> {
             onLongPress: customNames.contains(value)
                 ? () async {
                     await widget.removeSection(value!);
-                    if (mounted) setState(() => section = null);
+                    if (mounted && !customNames.contains(value)) {
+                      setState(() => section = null);
+                    }
                   }
                 : null,
             child: ChoiceChip(
@@ -137,7 +139,7 @@ class _SearchPageState extends State<SearchPage> {
             chip('💰 Money received', 'Received'),
             ActionChip(
               avatar: const Icon(Icons.add, size: 18),
-              label: const Text('New section'),
+              label: const Text('New label'),
               onPressed: () async {
                 final added = await widget.addSection();
                 if (added != null && mounted) setState(() => section = added);

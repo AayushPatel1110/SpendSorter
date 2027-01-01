@@ -11,13 +11,19 @@ object Sections {
 
     fun all(context: Context): List<String> = CATEGORIES - "Other" + custom(context) + "Other"
 
+    fun icon(context: Context, name: String): String = prefs(context).getString("icon:$name", null) ?: "🏷️"
+
+    fun icons(context: Context): Map<String, String> = custom(context).associateWith { icon(context, it) } +
+        prefs(context).all.filterKeys { it.startsWith("icon:") }.map { it.key.removePrefix("icon:") to it.value.toString() }
+
     /** False if the name is empty, already used, or there are too many for the popup. */
-    fun add(context: Context, name: String): Boolean {
-        val clean = name.replace(Regex("\\s+"), " ").trim().take(14).trim()
+    fun add(context: Context, name: String, icon: String): Boolean {
+        val clean = name.replace(Regex("\\s+"), " ").trim().take(14).dropLastWhile { it.isHighSurrogate() }.trim()
         val taken = all(context) + INCOME + listOf("All", "Unsorted", "Received")
         val mine = custom(context)
-        if (clean.isEmpty() || mine.size >= 9 || taken.any { it.equals(clean, true) }) return false
+        if (clean.isEmpty() || clean.startsWith("_") || mine.size >= 9 || taken.any { it.equals(clean, true) }) return false
         save(context, mine + clean)
+        prefs(context).edit().putString("icon:$clean", icon).apply()
         return true
     }
 

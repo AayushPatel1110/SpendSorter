@@ -9,7 +9,9 @@ An Android app that records what you spend and receive, and sorts it into sectio
 ### Recording payments
 - Reads bank SMS as they arrive, and can import past SMS: recent months, everything, from a date, or a single day
 - Search every payment by name, note, amount, account, date or anything else, and filter by section and date range
-- Add your own spending sections
+- Create your own labels with icons
+- See your total balance drop as you spend
+- Enter your monthly income to see spent, saved and expected savings
 - Reads Google Pay and Paytm notifications (their wording is matched by estimate, so check the results)
 - Optionally reads HDFC alert emails from Gmail
 - Merges the same payment from SMS, email and app into one entry, with a badge for each source
